@@ -100,12 +100,14 @@
   V.code = function (v, p) {
     var lines = v.code.split('\n'), steps = v.steps || lines.map(function (_, i) { return i; }), out = '', lh = Math.min(17, 200 / lines.length), y0 = v.title ? 40 : 24;
     var outLines = v.out || [], hasOut = outLines.length > 0, cw = hasOut ? 250 : 370;
+    /* Schriftgröße so wählen, dass die längste Zeile in den Kasten passt (Monospace ≈ 0,6 em pro Zeichen) */
+    var maxLen = lines.reduce(function (m, l) { return Math.max(m, l.length); }, 1), cfs = Math.min(11, lh * .72, (cw - 18) / (maxLen * .62 * FS));   /* FS: Handy-Vergrößerung aus fs() herausrechnen */
     if (v.title) out += T(16, 24, v.title, { size: 12, anchor: 'start', fill: '#c9c3ff' });
     out += R(10, y0 - 14, cw, lines.length * lh + 16, { fill: '#090b18', stroke: '#2b3060', rx: 10 });
     var si = Math.min(steps.length - 1, Math.floor(p * steps.length)), cur = steps[si];
     lines.forEach(function (ln, i) {
       if (i === cur) out += R(12, y0 - 12 + i * lh, cw - 4, lh, { fill: 'rgba(255,95,162,.22)', rx: 4 });
-      out += T(20, y0 + i * lh, ln, { size: Math.min(11, lh * .72), anchor: 'start', mono: true, w: 500, fill: i === cur ? '#fff' : '#b7bbe6', extra: ' xml:space="preserve"' });
+      out += T(20, y0 + i * lh, ln, { size: cfs, anchor: 'start', mono: true, w: 500, fill: i === cur ? '#fff' : '#b7bbe6', extra: ' xml:space="preserve"' });
     });
     if (hasOut) {
       out += R(268, y0 - 14, 122, 232, { fill: '#05060f', stroke: '#2b3060', rx: 10 }) + T(278, y0 + 2, '$ Ausgabe', { size: 10, anchor: 'start', fill: '#2fd17c', mono: true });
