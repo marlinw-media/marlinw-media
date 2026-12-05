@@ -1452,6 +1452,7 @@
   /* ================= Karriereleiter: 5 Job-Spiele (pro Kapitel eigener Fortschritt) ================= */
   /* Jede richtige Antwort = ein Arbeitsschritt. 3 Leben. Level geschafft → Beförderung. In Level 5 (CEO) bleibt man. */
   var GAME_CH = { 22: 1, 26: 1 };
+  function gameOn(n) { return !!GAME_CH[n] || +n >= 27; }   /* ab Kapitel 27 automatisch für alle neuen Kapitel */
   var JOBS = [
     { id: 'mine', lvl: 1, job: 'Bergarbeiter', place: 'Goldmine', icon: '⛏️', steps: 8, xp: 100, life: '🏮', okTxt: 'Richtig – weitergraben!', badTxt: 'Steinschlag! Eine Grubenlampe ist aus.', intro: 'Grab dich mit richtigen Antworten bis zur Goldader.' },
     { id: 'lager', lvl: 2, job: 'Gabelstapler-Fahrer', place: 'Logistiklager', icon: '📦', steps: 9, xp: 150, life: '🛞', okTxt: 'Richtig – Kiste eingelagert!', badTxt: 'Kiste runtergefallen! Ein Reifen ist platt.', intro: 'Stapel alle Kisten ins Hochregal.' },
@@ -1465,7 +1466,7 @@
     return pick(items, Math.min(items.length, 45)).map(function (it) { return Object.assign({}, it, { order: shuffle(it.a.map(function (_, i) { return i; })) }); });
   }
   function careerCard(n) {
-    if (!GAME_CH[n]) return '';
+    if (!gameOn(n)) return '';
     var cr = career(n), J = JOBS[cr.lvl - 1];
     return '<a class="big-quiz gold-btn" href="#/k/' + n + '/job"><div class="ic">' + J.icon + '</div><div style="flex:1"><b style="font-size:17px">Karriereleiter · Level ' + J.lvl + '</b>' +
       '<div style="color:#fde68a;font-size:13px;font-weight:700">' + esc(J.job) + ' · ' + esc(J.place) + (cr.w5 ? ' · 🏆×' + cr.w5 : '') + '</div>' +
@@ -1660,7 +1661,7 @@
 
   function viewJob(n) {
     if (!O.chapters[n]) return;
-    if (!GAME_CH[n]) { location.hash = '#/k/' + n; return; }
+    if (!gameOn(n)) { location.hash = '#/k/' + n; return; }
     var cr = career(n), J = JOBS[cr.lvl - 1];
     C = { n: n, J: J, items: goldPool(n), i: 0, prog: 0, lives: 3, xp: 0, busy: false, tip: false };
     document.body.classList.add('immersive', 'jobmode');
