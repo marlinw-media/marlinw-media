@@ -28,7 +28,8 @@ window.OSTEP = {
     { n: 26, part: 'Nebenläufigkeit', title: 'Nebenläufigkeit: Einführung', short: 'Threads, Race Conditions, kritische Abschnitte', color: '#2fd17c' },
     { n: 27, part: 'Nebenläufigkeit', title: 'Thread-API', short: 'pthread_create, join, Locks, Condition Variables', color: '#2fd17c' },
     { n: 28, part: 'Nebenläufigkeit', title: 'Locks', short: 'Test-and-Set, Spin Locks, Ticket Lock, futex', color: '#2fd17c' },
-    { n: 30, part: 'Nebenläufigkeit', title: 'Condition Variables', short: 'wait/signal, Producer/Consumer, Mesa-Semantik', color: '#2fd17c' }
+    { n: 30, part: 'Nebenläufigkeit', title: 'Condition Variables', short: 'wait/signal, Producer/Consumer, Mesa-Semantik', color: '#2fd17c' },
+    { n: 31, part: 'Nebenläufigkeit', title: 'Semaphore', short: 'sem_wait/sem_post, Bounded Buffer, Philosophen', color: '#2fd17c' }
   ],
   soon: [],
   add: function (ch) { this.chapters[ch.n] = ch; }
