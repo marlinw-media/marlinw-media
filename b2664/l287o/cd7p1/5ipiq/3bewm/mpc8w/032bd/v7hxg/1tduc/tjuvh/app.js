@@ -572,6 +572,7 @@
     if (tab === 'quiz') {
       var tot = ch.topics.reduce(function (a, t) { return a + pool(n, t.id).length; }, 0);
       html += careerCard(n);
+      if (CODEQ(n)) html += '<a class="big-quiz code-btn" href="#/k/' + n + '/quiz/code"><div class="ic">💻</div><div style="flex:1"><b style="font-size:17px">Code-Test</b><div style="color:#d8d5f5;font-size:13px;font-weight:600">' + codeItems(n).length + ' Aufgaben mit Code aus dem Buch – jede Zeile antippbar</div></div><span style="font-size:22px">›</span></a>';
       html += '<a class="big-quiz" href="#/k/' + n + '/quiz/alle"><div class="ic">🏆</div><div style="flex:1"><b style="font-size:17px">Großes Kapitel-Quiz</b><div style="color:#d8d5f5;font-size:13px;font-weight:600">20 Fragen aus allen ' + tot + ' Fragen des Kapitels</div></div><span style="font-size:22px">›</span></a>';
     } else if (tab === 'lernen') html += '<p style="color:var(--dim);font-size:13px;text-align:center;margin-top:16px">Tipp: Erst den Podcast hören, dann im Quiz festigen. 🎧 → 🎯</p>';
     app.innerHTML = html;
@@ -1248,13 +1249,63 @@
 
   /* ================= Quiz ================= */
   var Q = null;
+  /* ================= Code-Aufgaben (data/kNN-code.js) ================= */
+  function CODEQ(n) { return (O.codeq || {})[n] || null; }
+  /* alle Aufgaben des Code-Tests: feste (Buch-Code) + je eine frisch erzeugte Variante pro Generator */
+  function codeItems(n) {
+    var C = CODEQ(n); if (!C) return [];
+    var out = C.fix.map(function (x) { return Object.assign({}, x, { id: n + '-code-' + x.id, n: n, isCode: true }); });
+    C.gen.forEach(function (g) {
+      var x; try { x = g.f(rng((Math.random() * 2147483646) | 0)); } catch (e) { return; }
+      out.push(Object.assign({ t: g.t, s: g.s, title: g.title }, x, { id: n + '-code-' + g.id, n: n, isCode: true, gen: true }));
+    });
+    return out;
+  }
+  function codeMastery(n) {
+    var C = CODEQ(n); if (!C) return 0;
+    var ids = C.fix.map(function (x) { return n + '-code-' + x.id; }).concat(C.gen.map(function (g) { return n + '-code-' + g.id; }));
+    var sum = 0; ids.forEach(function (id) { var b = box(id); if (b > 0) sum += Math.min(b, 3) / 3; });
+    return sum / ids.length;
+  }
+  /* Code-Fenster: jede Zeilennummer und jedes Token antippbar, Erklärung erscheint unten im Fenster */
+  function codeBox(it) {
+    var body = it.code.map(function (ln, li) {
+      var toks = O.ctok(ln).map(function (t, ti) {
+        if (t[1] === 'ws') return esc(t[0]);
+        return '<span class="tk k-' + t[1] + '" data-l="' + li + '" data-t="' + ti + '">' + esc(t[0]) + '</span>';
+      }).join('');
+      return '<div class="cl" data-l="' + li + '"><button type="button" class="cln" data-l="' + li + '" aria-label="Zeile ' + (li + 1) + '">' + (li + 1) + '</button><span class="clt">' + (toks || ' ') + '</span></div>';
+    }).join('');
+    return '<div class="cq" id="cq"><div class="cqhead"><span>📄 ' + esc(it.title || 'Code') + '</span><small>Zeile oder Wort antippen</small></div><div class="cqcode">' + body + '</div>' +
+      '<div class="cqexp" id="cqexp"><span class="cqhint">👆 Tippe auf eine Zeilennummer oder ein Wort im Code.</span></div></div>';
+  }
+  function bindCodeBox(it, scope) {
+    var cq = $('#cq', scope); if (!cq) return;
+    var ex = $('#cqexp', cq);
+    var clear = function () { $$('.tk.sel, .cl.lsel', cq).forEach(function (x) { x.classList.remove('sel', 'lsel'); }); };
+    cq.addEventListener('click', function (e) {
+      var tk = e.target.closest('.tk'), ln = e.target.closest('.cln');
+      if (tk) {
+        var li = +tk.dataset.l, tok = O.ctok(it.code[li])[+tk.dataset.t], txt = O.codeExplain(it.n, it, tok[0], li);
+        clear(); tk.classList.add('sel');
+        ex.innerHTML = '<div class="cxh"><code>' + esc(tok[0]) + '</code><em>' + esc(O.codeKind[tok[1]] || '') + '</em><span>Zeile ' + (li + 1) + '</span></div><div class="cxt">' + md(txt).replace(/^<p>|<\/p>$/g, '') + '</div>';
+        sfx('tap');
+      } else if (ln) {
+        var l = +ln.dataset.l;
+        clear(); ln.parentNode.classList.add('lsel');
+        ex.innerHTML = '<div class="cxh"><b>Zeile ' + (l + 1) + '</b></div><div class="cxt">' + md((it.lines || [])[l] || '').replace(/^<p>|<\/p>$/g, '') + '</div>';
+        sfx('tap');
+      }
+    });
+  }
   function viewQuiz(n, tid) {
     var ch = O.chapters[n]; if (!ch) return;
     var items, title;
-    if (tid === 'alle') { items = []; ch.topics.forEach(function (t) { items = items.concat(pool(n, t.id)); }); items = pick(items, 20); title = 'Kapitel-Quiz'; }
+    if (tid === 'code') { items = shuffle(codeItems(n)); title = 'Code-Test'; if (!items.length) { location.hash = '#/k/' + n; return; } }
+    else if (tid === 'alle') { items = []; ch.topics.forEach(function (t) { items = items.concat(pool(n, t.id)); }); items = pick(items, 20); title = 'Kapitel-Quiz'; }
     else { var t = ch.topics.filter(function (x) { return x.id === tid; })[0]; if (!t) return; items = pick(pool(n, tid), 15); title = t.title; }
     items = items.map(function (it) { var order = shuffle(it.a.map(function (_, i) { return i; })); return Object.assign({}, it, { order: order }); });
-    Q = { n: n, tid: tid, title: title, items: items, i: 0, ok: 0, combo: 0, maxCombo: 0, xp: 0, wrong: [], nextCheer: 4 + Math.floor(Math.random() * 4), lastRight: null, masteryBefore: tid === 'alle' ? chapterProgress(n) : mastery(n, tid) };
+    Q = { n: n, tid: tid, title: title, items: items, i: 0, ok: 0, combo: 0, maxCombo: 0, xp: 0, wrong: [], nextCheer: 4 + Math.floor(Math.random() * 4), lastRight: null, masteryBefore: tid === 'code' ? codeMastery(n) : tid === 'alle' ? chapterProgress(n) : mastery(n, tid) };
     document.body.classList.add('immersive');
     renderQ();
   }
@@ -1263,13 +1314,14 @@
     var it = Q.items[Q.i], ch = O.chapters[Q.n], t = ch.topics.filter(function (x) { return x.id === it.t; })[0];
     var isNew = box(it.id) < 0, fxH = it.fx && it.fx.length ? '<div class="fxwrap"><button class="fxbtn" id="fxbtn" type="button">🧮 Formeln</button></div>' : '';
     app.innerHTML = '<div class="qtop"><a class="x" href="#/k/' + Q.n + '" aria-label="Beenden">✕</a><div class="qprog"><i style="width:' + (Q.i / Q.items.length * 100) + '%"></i></div><div class="combo" id="combo">' + (Q.combo >= 2 ? '🔥×' + Q.combo : '') + '</div></div>' +
-      '<div class="qcard"><div class="qmeta"><span>' + (Q.i + 1) + ' / ' + Q.items.length + ' · ' + esc(t.title) + '</span><span>' + (isNew ? '✨ neu' : box(it.id) === 0 ? '↻ Wiederholung' : '') + ' <button class="tipbtn" id="tipbtn">💡 Tipp</button></span></div>' +
+      (it.isCode ? codeBox(it) : '') + '<div class="qcard' + (it.isCode ? ' codeq' : '') + '"><div class="qmeta"><span>' + (Q.i + 1) + ' / ' + Q.items.length + ' · ' + esc(it.isCode ? 'Code-Test' : t.title) + '</span><span>' + (isNew ? '✨ neu' : box(it.id) === 0 ? '↻ Wiederholung' : '') + ' <button class="tipbtn" id="tipbtn">💡 Tipp</button></span></div>' +
       '<div class="qtext">' + md(it.q) + '</div><div class="tipbox" hidden></div>' + (it.num != null ?
       '<div class="numq"><div class="numhint">⌨️ Antwort eintippen · <b>' + esc(it.hint || 'Zahl') + '</b></div><div class="numrow"><input id="numin" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Zahl eingeben"><span class="unit">' + esc(it.unit || '') + '</span></div><button class="btn main block" id="numok">Prüfen</button></div></div><div class="fb" id="fb"></div>' :
       '<div class="opts">' +
       it.order.map(function (ai, k) { return '<button class="opt" data-a="' + ai + '"><span class="k">' + 'ABCD'[k] + '</span><span>' + md(it.a[ai]).replace(/^<p>|<\/p>$/g, '') + '</span></button>'; }).join('') +
       '</div></div><div class="fb" id="fb"></div>');
     $$('.opt').forEach(function (b) { b.onclick = function () { answer(+b.dataset.a, b); }; });
+    if (it.isCode) bindCodeBox(it, app);
     Q.tipUsed = false; $('#tipbtn').onclick = function () { if (Q.tipUsed) return; Q.tipUsed = true; this.disabled = true; useTip(it, app); };
     $$('.fxwrap').forEach(function (x) { x.remove(); });
     if (fxH) { document.body.insertAdjacentHTML('beforeend', fxH); $('#fxbtn').onclick = function () { openFx(it.fx); }; }
@@ -1350,8 +1402,8 @@
     (S.hist = S.hist || []).push({ d: Date.now(), n: Q.n, tid: Q.tid, ok: Q.ok, total: total, sec: Math.round(Q.sec || 0) }); if (S.hist.length > 400) S.hist = S.hist.slice(-400);
     save();
     addXp(bonus);
-    var after = Q.tid === 'alle' ? chapterProgress(Q.n) : mastery(Q.n, Q.tid);
-    var openList = Q.tid === 'alle' ? O.chapters[Q.n].topics.reduce(function (a, t) { return a.concat(pool(Q.n, t.id)); }, []) : pool(Q.n, Q.tid);
+    var after = Q.tid === 'code' ? codeMastery(Q.n) : Q.tid === 'alle' ? chapterProgress(Q.n) : mastery(Q.n, Q.tid);
+    var openList = Q.tid === 'code' ? codeItems(Q.n) : Q.tid === 'alle' ? O.chapters[Q.n].topics.reduce(function (a, t) { return a.concat(pool(Q.n, t.id)); }, []) : pool(Q.n, Q.tid);
     var openN = openList.filter(function (it) { var r = S.q[it.id]; return !r || r.b === 0; }).length;
     var ms = [.25, .5, .75, 1].filter(function (m) { return Q.masteryBefore < m && after >= m; }).pop();
     if (ms) setTimeout(function () { cheer({ title: ms === 1 ? 'Komplett gemeistert! 👑' : Math.round(ms * 100) + ' % gemeistert!', text: ms === 1 ? 'Du hast ' + (Q.tid === 'alle' ? 'das ganze Kapitel' : 'dieses Thema') + ' gemeistert. Respekt!' : 'Schon ' + Math.round(ms * 100) + ' % ' + (Q.tid === 'alle' ? 'von Kapitel ' + Q.n : 'dieses Themas') + ' sitzen. Noch ' + openN + ' offene Fragen bis zum Ziel.', progress: after, mood: ms === 1 ? 'cool' : 'party' }); }, 1200);
