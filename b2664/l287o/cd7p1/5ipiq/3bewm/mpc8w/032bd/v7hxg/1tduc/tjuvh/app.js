@@ -576,6 +576,8 @@
       html += '<a class="big-quiz" href="#/k/' + n + '/quiz/alle"><div class="ic">🏆</div><div style="flex:1"><b style="font-size:17px">Großes Kapitel-Quiz</b><div style="color:#d8d5f5;font-size:13px;font-weight:600">20 Fragen aus allen ' + tot + ' Fragen des Kapitels</div></div><span style="font-size:22px">›</span></a>';
     } else if (tab === 'lernen') html += '<p style="color:var(--dim);font-size:13px;text-align:center;margin-top:16px">Tipp: Erst den Podcast hören, dann im Quiz festigen. 🎧 → 🎯</p>';
     app.innerHTML = html;
+    var hero_ = $('.hero'); if (hero_) hero_.insertAdjacentHTML('afterend', '<div class="offl" id="offl" data-n="' + n + '" hidden></div>');
+    offlinePrep(n); offlineBadge();
     $$('.seg button').forEach(function (b) { b.onclick = function () { sessionStorage.setItem('ostep-tab', b.dataset.tab); sfx('tap'); viewChapter(n, b.dataset.tab); }; });
     $$('.pdf-btn').forEach(function (b) { b.onclick = function (e) { e.preventDefault(); sfx('tap'); openPdf(b.dataset.pdf, b.dataset.kind || ''); }; });
     if (tab === 'begriffe') animateTerms(n);
@@ -1027,6 +1029,7 @@
     document.body.classList.remove('immersive');
   }
   function viewLearn(n, tid, startSeg) {
+    offlinePrep(n);
     var ch = O.chapters[n], t = ch && ch.topics.filter(function (x) { return x.id === tid; })[0];
     if (!t) return viewChapter(n);
     var tm = tmOf(S.voice, kid(n) + '-' + tid);
@@ -1248,6 +1251,55 @@
   }
 
   /* ================= Quiz ================= */
+  /* ================= Offline-Modus ================= */
+  /* Die App selbst (Seite, Skripte, alle Lerninhalte) speichert der Service Worker (sw.js).
+     Beim Öffnen eines Kapitels werden zusätzlich seine Podcast-Audios (aktuelle Stimme) und PDFs vorgeladen. */
+  var MEDIA_CACHE = 'ostep-media-v1', OFFL = {};
+  function swInit() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
+    window.addEventListener('online', function () { var m = location.hash.match(/^#\/k\/(\d+)/); if (m) offlinePrep(+m[1]); offlineBadge(); });
+    window.addEventListener('offline', offlineBadge);
+  }
+  function chapterMedia(n) {
+    var ch = O.chapters[n], out = [], T = TIMING[S.voice] || {};
+    if (!ch) return out;
+    ch.topics.forEach(function (t) { var tm = T[kid(n) + '-' + t.id]; if (tm) out.push('audio/' + S.voice + '/' + kid(n) + '-' + t.id + '.m4a?v=' + (tm.v || 1)); });
+    if (PDFS[n]) out.push('pdf/k' + n + '.pdf?v=' + PDFS[n], 'pdf/k' + n + '.png?v=' + PDFS[n]);
+    if (FPDFS[n]) out.push('pdf/k' + n + 'f.pdf?v=' + FPDFS[n], 'pdf/k' + n + 'f.png?v=' + FPDFS[n]);
+    return out.map(function (u) { return new URL(u, location.href).href; });
+  }
+  function offlinePrep(n) {
+    if (!('caches' in window) || !O.chapters[n]) return;
+    var key = n + '|' + S.voice, st = OFFL[key];
+    if (st && (st.busy || st.ok)) { offlineBadge(); return; }
+    var urls = chapterMedia(n); st = OFFL[key] = { n: n, total: urls.length, have: 0, busy: true, ok: false };
+    caches.open(MEDIA_CACHE).then(function (c) {
+      var i = 0;
+      var next = function () {
+        if (i >= urls.length) { st.busy = false; st.ok = st.have === st.total; offlineBadge(); return; }
+        var u = urls[i++];
+        c.match(u).then(function (hit) {
+          if (hit) { st.have++; return; }
+          if (!navigator.onLine) return;
+          return fetch(u).then(function (r) { if (r.ok && r.status === 200) return c.put(u, r).then(function () { st.have++; }); });
+        }).catch(function () {}).then(function () { offlineBadge(); next(); });
+      };
+      next();
+    }).catch(function () { st.busy = false; });
+  }
+  /* kleine Statuszeile im Kapitel: offline bereit / wird gespeichert / fehlt */
+  function offlineBadge() {
+    var el = document.getElementById('offl'); if (!el) return;
+    var st = OFFL[el.dataset.n + '|' + S.voice];
+    if (!('caches' in window)) { el.hidden = true; return; }
+    el.hidden = false;
+    if (st && st.ok) { el.className = 'offl ok'; el.innerHTML = '✈️ Offline verfügbar · Podcasts, Quiz & PDFs'; }
+    else if (st && st.busy) { el.className = 'offl load'; el.innerHTML = '⏳ Wird für offline gespeichert … ' + st.have + ' / ' + st.total; }
+    else if (!navigator.onLine) { el.className = 'offl no'; el.innerHTML = '📵 Offline · ' + (st && st.have ? st.have + ' von ' + st.total + ' Dateien gespeichert' : 'Podcasts noch nicht gespeichert – Quiz geht trotzdem'); }
+    else { el.className = 'offl no'; el.innerHTML = st ? '📶 ' + st.have + ' von ' + st.total + ' Dateien offline gespeichert – der Rest lädt, sobald Internet da ist' : '⏳ Wird vorbereitet …'; }
+  }
   var Q = null;
   /* ================= Code-Aufgaben (data/kNN-code.js) ================= */
   function CODEQ(n) { return (O.codeq || {})[n] || null; }
@@ -1299,6 +1351,7 @@
     });
   }
   function viewQuiz(n, tid) {
+    offlinePrep(n);
     var ch = O.chapters[n]; if (!ch) return;
     var items, title;
     if (tid === 'code') { items = shuffle(codeItems(n)); title = 'Code-Test'; if (!items.length) { location.hash = '#/k/' + n; return; } }
@@ -1845,6 +1898,7 @@
   document.addEventListener('touchstart', function () { audioCtx(); }, { once: true, passive: true });
   document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" style="stop-color:var(--a1)"/><stop offset="1" style="stop-color:var(--a2)"/></linearGradient><linearGradient id="chipg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--c1)"/><stop offset="1" style="stop-color:var(--c2)"/></linearGradient></defs></svg>');
   window.OSTEP_APP = { pool: pool };
+  swInit();
   route();
   (function () {
     var sp = document.getElementById('splash'); if (!sp) return;

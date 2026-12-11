@@ -1011,3 +1011,9 @@ body.jobmode #app { padding-top: calc(6px + var(--safe-t)); padding-bottom: calc
 .qcard.codeq { padding-top: 6px; }
 .qcard.codeq .qtext { font-size: 17px; }
 @media (min-width: 900px) { .cq { max-width: 760px; margin-left: auto; margin-right: auto; } .cqcode { font-size: 13.5px; max-height: 46vh; } }
+
+/* ===== Offline-Status im Kapitel ===== */
+.offl { margin: -6px 16px 12px; padding: 7px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 800; border: 1px solid var(--line2); background: rgba(255,255,255,.04); color: var(--dim); }
+.offl.ok { color: #7ff0b2; border-color: rgba(47,209,124,.35); background: rgba(47,209,124,.08); }
+.offl.load { color: #ffd166; border-color: rgba(255,209,102,.3); background: rgba(255,209,102,.07); }
+.offl.no { color: #ffb3c0; border-color: rgba(255,95,162,.3); background: rgba(255,95,162,.07); }
