@@ -1557,7 +1557,7 @@
   /* ================= Karriereleiter: 5 Job-Spiele (pro Kapitel eigener Fortschritt) ================= */
   /* Jede richtige Antwort = ein Arbeitsschritt. 3 Leben. Level geschafft → Beförderung. In Level 5 (CEO) bleibt man. */
   var GAME_CH = { 22: 1, 26: 1 };
-  function gameOn(n) { return !!GAME_CH[n] || +n >= 27; }   /* ab Kapitel 27 automatisch für alle neuen Kapitel */
+  function gameOn(n) { return !!O.chapters[n]; }   /* seit 2026-12-22 in allen Kapiteln (GAME_CH nur noch historisch) */
   var JOBS = [
     { id: 'mine', lvl: 1, job: 'Bergarbeiter', place: 'Goldmine', icon: '⛏️', steps: 8, xp: 100, life: '🏮', okTxt: 'Richtig – weitergraben!', badTxt: 'Steinschlag! Eine Grubenlampe ist aus.', intro: 'Grab dich mit richtigen Antworten bis zur Goldader.' },
     { id: 'lager', lvl: 2, job: 'Gabelstapler-Fahrer', place: 'Logistiklager', icon: '📦', steps: 9, xp: 150, life: '🛞', okTxt: 'Richtig – Kiste eingelagert!', badTxt: 'Kiste runtergefallen! Ein Reifen ist platt.', intro: 'Stapel alle Kisten ins Hochregal.' },
