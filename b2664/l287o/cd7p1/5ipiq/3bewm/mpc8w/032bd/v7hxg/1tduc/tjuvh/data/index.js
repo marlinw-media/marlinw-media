@@ -29,7 +29,9 @@ window.OSTEP = {
     { n: 27, part: 'Nebenläufigkeit', title: 'Thread-API', short: 'pthread_create, join, Locks, Condition Variables', color: '#2fd17c' },
     { n: 28, part: 'Nebenläufigkeit', title: 'Locks', short: 'Test-and-Set, Spin Locks, Ticket Lock, futex', color: '#2fd17c' },
     { n: 30, part: 'Nebenläufigkeit', title: 'Condition Variables', short: 'wait/signal, Producer/Consumer, Mesa-Semantik', color: '#2fd17c' },
-    { n: 31, part: 'Nebenläufigkeit', title: 'Semaphore', short: 'sem_wait/sem_post, Bounded Buffer, Philosophen', color: '#2fd17c' }
+    { n: 31, part: 'Nebenläufigkeit', title: 'Semaphore', short: 'sem_wait/sem_post, Bounded Buffer, Philosophen', color: '#2fd17c' },
+    { n: 32, part: 'Nebenläufigkeit', title: 'Typische Nebenläufigkeitsfehler', short: 'Atomicity, Order, Deadlock und Gegenmittel', color: '#2fd17c' },
+    { n: 36, part: 'Persistenz', title: 'I/O-Geräte', short: 'Polling, Interrupts, DMA, Gerätetreiber', color: '#ffb020' }
   ],
   soon: [],
   add: function (ch) { this.chapters[ch.n] = ch; }
