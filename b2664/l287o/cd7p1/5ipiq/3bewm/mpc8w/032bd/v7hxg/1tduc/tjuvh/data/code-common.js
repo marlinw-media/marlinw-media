@@ -1,6 +1,6 @@
 /* Code-Aufgaben: gemeinsamer Tokenizer + Erklärungen für Operatoren/Satzzeichen (für alle Kapitel) */
 (function () {
-  var RE = /\/\/[^\n]*|"(?:\\.|[^"\\])*"|#\w+|\.\.\.|[A-Za-z_]\w*|0x[0-9a-fA-F]+|\d+|->|==|!=|<=|>=|\+\+|--|\+=|-=|&&|\|\||\s+|./g;
+  var RE = /\/\/[^\n]*|#(?=\s|$)[^\n]*|"(?:\\.|[^"\\])*"|#\w+|\.\.\.|[A-Za-z_]\w*|0x[0-9a-fA-F]+|\d+|->|==|!=|<=|>=|\+\+|--|\+=|-=|&&|\|\||\s+|./g;
   var KW = { 'void': 1, 'int': 1, 'char': 1, 'long': 1, 'return': 1, 'while': 1, 'if': 1, 'else': 1, 'for': 1, 'volatile': 1, 'struct': 1, 'typedef': 1, 'NULL': 1, 'sizeof': 1, 'unsigned': 1 };
   /* zerlegt eine Zeile in Tokens: [text, art] – art: ws | com | str | pre | num | kw | fn | id | op */
   OSTEP.ctok = function (line) {
@@ -8,7 +8,7 @@
     raw.forEach(function (t, i) {
       var k;
       if (/^\s+$/.test(t)) k = 'ws';
-      else if (t.indexOf('//') === 0) k = 'com';
+      else if (t.indexOf('//') === 0 || /^#(\s|$)/.test(t)) k = 'com';
       else if (t[0] === '"') k = 'str';
       else if (t[0] === '#') k = 'pre';
       else if (/^(0x[0-9a-f]+|\d+)$/i.test(t)) k = 'num';

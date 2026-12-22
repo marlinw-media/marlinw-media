@@ -168,3 +168,65 @@
     '26-t3': { g: { 0: ['race'], 1: ['pcX86'], 2: ['counter', 'lost'] }, q: { 0: ['counter'], 7: ['race'], 10: ['race'], 11: ['race'], 16: ['counter', 'lost'], 18: ['pcX86'] } }
   };
 })();
+/* Formel-Hilfe Kapitel 27–36 (ergänzt 2026-12-22) */
+(function () {
+  Object.assign(window.OSTEP.FX, {
+    /* Kapitel 27 */
+    joinRet: ['Rückgabe über pthread_join', 'main bekommt über pthread_join genau den Wert, den die Startfunktion mit return zurückgibt.'],
+    timedlock: ['pthread_mutex_timedlock', 'Rückkehr nach min(Timeout, Zeit bis zur Freigabe des Locks).\nTimeout 0 verhält sich wie trylock.'],
+    flagBug: ['Ad-hoc-Flags (Studie im Buch)', 'Etwa die Hälfte der Synchronisationen mit einfachen Flags war fehlerhaft:\nfehlerhaft ≈ Anzahl / 2'],
+    pthParams: ['Parameterzahl der Routinen', 'pthread_create: 4\npthread_join, pthread_mutex_init, pthread_mutex_timedlock, pthread_cond_wait: je 2\npthread_mutex_lock, pthread_mutex_unlock, pthread_mutex_trylock, pthread_cond_signal: je 1'],
+    /* Kapitel 28 */
+    peterson: ['Petersons Algorithmus', 'Thread self setzt flag[self] = 1 und turn = 1 − self.'],
+    tasRet: ['Test-and-Set', 'Rückgabe = alter Wert, danach steht der neue Wert in der Speicherstelle.\nRückgabe 0 → Lock geholt, Rückgabe 1 → weiter spinnen.'],
+    spinWaste: ['Spin Lock auf einer CPU', 'Wird der Halter verdrängt, spinnt jeder der N − 1 anderen Threads eine ganze Zeitscheibe:\nVerschwendung = (N − 1) · Zeitscheibe'],
+    casRet: ['Compare-and-Swap', 'Ist *ptr == expected, wird *ptr = new.\nZurück kommt immer der ursprüngliche Wert von *ptr.'],
+    ticketWait: ['Ticket Lock', 'myturn = alter Wert von ticket (FetchAndAdd), ticket steigt um 1.\nJedes unlock: turn + 1.\nnoch abzuwartende unlocks = myturn − turn'],
+    yieldN: ['Lock mit yield bei Round Robin', 'Vor dem Halter laufen die N − 1 anderen Threads je einmal kurz und geben sofort ab.'],
+    /* Kapitel 30 */
+    ringPtr: ['Ringpuffer', 'nach jedem put: fill_ptr = (fill_ptr + 1) % MAX\nnach k puts: (Start + k) % MAX'],
+    freeSlots: ['Belegte und freie Plätze', 'count = belegte Plätze\nfrei = MAX − count\nProducer schläft bei count == MAX, Consumer bei count == 0'],
+    bcast: ['signal und broadcast', 'signal weckt einen wartenden Thread, broadcast weckt alle.\nGeweckte Threads prüfen ihre Bedingung erneut (while) und schlafen evtl. wieder.'],
+    /* Kapitel 31 */
+    semVal: ['Wert einer Semaphore', 'Wert = Startwert − Zahl der sem_wait + Zahl der sem_post\nIst der Wert negativ, warten |Wert| Threads.'],
+    semInit: ['Anfangswert wählen', 'Anfangswert = Zahl der Ressourcen, die man sofort hergeben will:\nLock 1, Reihenfolge 0, empty = MAX, full = 0, Throttling = Höchstzahl'],
+    emptyFull: ['empty und full', 'nach p erfolgreichen put und g get:\nfull = p − g\nempty = MAX − (p − g)'],
+    rwRule: ['Reader-Writer-Lock', 'Erster Leser holt writelock, letzter Leser gibt ihn frei.\nSchreiber kommen erst hinein, wenn readers == 0.'],
+    forksLR: ['Gabeln der Philosophen', 'left(p) = p\nright(p) = (p + 1) % 5'],
+    throttle: ['Throttling', 'Semaphore mit Start k, n Threads:\nin der Region: min(n, k)\nwartend: max(0, n − k)'],
+    zemVal: ['Zemaphore', 'Zem_wait wartet bei value ≤ 0, sonst value − 1.\nvalue wird nie negativ.'],
+    /* Kapitel 32 */
+    luTable: ['Abb. 32.1 (Studie von Lu)', 'MySQL 14 + 9, Apache 13 + 4, Mozilla 41 + 16, OpenOffice 6 + 2\nSumme: 74 Nicht-Deadlock + 31 Deadlock = 105'],
+    atomicInc: ['AtomicIncrement', 'Endwert = Startwert + Zahl der Aufrufe · amount\n(gescheiterte Compare-and-Swap-Versuche werden wiederholt)'],
+    pairsK: ['Paare zählen', 'Aus k Threads lassen sich k · (k − 1) / 2 Paare bilden.'],
+    /* Kapitel 36 */
+    ioOverlap: ['Überlappung mit Interrupts', 'Ohne Interrupt: CPU pollt, solange das Gerät arbeitet.\nMit Interrupt: Ein anderer Prozess rechnet in genau dieser Zeit.'],
+    dmaGain: ['PIO oder DMA', 'PIO: Die CPU kopiert selbst (c), danach arbeitet die Platte (d).\nDMA: Die DMA-Engine kopiert, die CPU ist während c und d frei.'],
+    lbaByte: ['LBA-Bytes beim IDE-Treiber', '0x1F3 ← sector & 0xff\n0x1F4 ← (sector >> 8) & 0xff\n0x1F5 ← (sector >> 16) & 0xff'],
+    sectWords: ['Wörter pro Sektor', 'Ein Sektor hat 512 Bytes, ein Wort 4 Bytes:\nWörter = Sektoren · 512 / 4']
+  });
+  Object.assign(window.OSTEP.fx, {
+    '27-t2': { g: { 0: ['joinRet'] } },
+    '27-t3': { g: { 0: ['timedlock', 'units'] } },
+    '27-t4': { g: { 1: ['flagBug'] } },
+    '27-t5': { g: { 1: ['pthParams'] } },
+    '28-t2': { g: { 0: ['peterson'] } },
+    '28-t3': { g: { 0: ['tasRet'], 1: ['spinWaste', 'units'] } },
+    '28-t4': { g: { 0: ['casRet'], 1: ['ticketWait'] } },
+    '28-t5': { g: { 0: ['yieldN'] } },
+    '30-t4': { g: { 0: ['ringPtr'], 1: ['freeSlots'] } },
+    '30-t5': { g: { 1: ['bcast'] } },
+    '31-t1': { g: { 0: ['semVal'] } },
+    '31-t2': { g: { 0: ['semInit'], 1: ['semVal'] } },
+    '31-t3': { g: { 1: ['emptyFull'] } },
+    '31-t4': { g: { 0: ['rwRule'] } },
+    '31-t5': { g: { 0: ['forksLR'] } },
+    '31-t6': { g: { 0: ['throttle'], 1: ['zemVal'] } },
+    '32-t1': { g: { 0: ['luTable'] } },
+    '32-t5': { g: { 2: ['atomicInc'] } },
+    '32-t6': { g: { 0: ['pairsK'] } },
+    '36-t3': { g: { 0: ['ioOverlap'] } },
+    '36-t4': { g: { 0: ['dmaGain'] } },
+    '36-t6': { g: { 1: ['lbaByte'], 2: ['sectWords'] } }
+  });
+})();
