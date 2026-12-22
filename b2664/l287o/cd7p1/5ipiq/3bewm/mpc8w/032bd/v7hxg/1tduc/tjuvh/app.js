@@ -524,7 +524,10 @@
         : '<div style="font-weight:900">Alles gemeistert! 🏆</div>') + '</div></div></div>' + motCard() + '<a href="#/profil/einstellungen" class="histlink">' + histCard() + '</a>';
     var last = chLastAll(), started = O.meta.filter(function (m) { return O.chapters[m.n] && chapterProgress(m.n) > 0; })
       .sort(function (a, b) { return (last[b.n] || 0) - (last[a.n] || 0); });
-    if (started.length) html += '<div class="sec-title"><h2>Weitermachen</h2></div><div class="chapters">' + started.slice(0, 4).map(chapterRow).join('') + '</div>';
+    var rows_ = started.map(function (m) { return { d: last[m.n] || 0, h: chapterRow(m) }; });
+    if (S.klAt) rows_.push({ d: S.klAt, h: klRow() });
+    rows_.sort(function (a, b) { return b.d - a.d; });
+    if (rows_.length) html += '<div class="sec-title"><h2>Weitermachen</h2></div><div class="chapters">' + rows_.slice(0, 4).map(function (x) { return x.h; }).join('') + '</div>';
     html += '<div class="sec-title"><h2>Alle Kapitel</h2><small>' + O.meta.length + ' Kapitel</small></div>' + chapterList();
     app.innerHTML = html;
   }
@@ -546,6 +549,7 @@
   function chapterList() {
     var html = '', part = '';
     O.meta.forEach(function (m) { if (m.part !== part) { part = m.part; html += (html ? '</div>' : '') + '<div class="part-label">' + esc(part) + '</div><div class="chapters">'; } html += chapterRow(m); });
+    html += '</div><div class="part-label">Prüfungsvorbereitung</div><div class="chapters">' + klRow();
     html += '</div>' + (O.soon.length ? '<div class="part-label">Demnächst</div><div class="chapters">' : '<div>') + O.soon.map(function (s) { return '<div class="ch locked"><div class="num" style="background:#3a3f6b">' + s.n + '</div><div class="meta"><b>' + esc(s.title) + '</b><small>wird ergänzt</small></div></div>'; }).join('') + '</div>';
     return html;
   }
@@ -1871,8 +1875,239 @@
   }
 
   /* ================= Router ================= */
+  /* ================= Klausur-Simulationen (5 Übungsklausuren à 90 Min. aus allen Kapiteln) ================= */
+  var KL_N = 5, KL_MIN = 90, KL_CACHE = null, KT = 0;
+  var KL_PARTS = [
+    { id: 'mc', name: 'Multiple Choice', n: 12, p: 1, hint: 'Genau eine Antwort ist richtig.' },
+    { id: 'tf', name: 'Richtig oder falsch?', n: 10, p: 0.5, hint: 'Entscheide für jede Aussage: richtig oder falsch.' },
+    { id: 'num', name: 'Rechenaufgaben', n: 6, p: 2, hint: 'Rechne und tippe das Ergebnis als Zahl ein.' },
+    { id: 'code', name: 'Code-Analyse', n: 4, p: 2, hint: 'Lies den Code aus dem Buch und wähle die richtige Antwort.' },
+    { id: 'match', name: 'Begriffe zuordnen', n: 1, p: 3, hint: 'Ordne jedem Begriff die passende Beschreibung zu (je 0,5 Punkte).' },
+    { id: 'text', name: 'Kurzantworten', n: 3, p: 2, hint: 'Antworte in eigenen Worten. Nach der Abgabe vergleichst du mit der Musterlösung und bewertest dich selbst.' }
+  ];
+  function kshuf(a, r) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)), x = a[i]; a[i] = a[j]; a[j] = x; } return a; }
+  function klMax() { return KL_PARTS.reduce(function (s, p) { return s + p.n * p.p; }, 0); }
+  function klCands(part, n) {
+    var ch = O.chapters[n], out = [];
+    if (!ch) return out;
+    if (part === 'mc' || part === 'num') ch.topics.forEach(function (t) { pool(n, t.id).forEach(function (it) { if (part === 'mc' ? (/-q\d/.test(it.id) && it.num == null) : it.num != null) out.push(it); }); });
+    else if (part === 'tf') ch.topics.forEach(function (t) {
+      if (!t.st) return;
+      t.st.T.forEach(function (x, i) { out.push({ id: n + '-' + t.id + '-T' + i, n: n, t: t.id, s: x[1] || 0, q: x[0], truth: true, e: 'Die Aussage stimmt.' }); });
+      t.st.F.forEach(function (x, i) { out.push({ id: n + '-' + t.id + '-F' + i, n: n, t: t.id, s: x[2] || 0, q: x[0], truth: false, e: 'Richtig wäre: ' + x[1] }); });
+    });
+    else if (part === 'code') ((CODEQ(n) || {}).fix || []).forEach(function (x) { out.push(Object.assign({}, x, { id: n + '-code-' + x.id, n: n, isCode: true })); });
+    else (O.terms[n] || []).forEach(function (x, i) { out.push({ id: n + '-term-' + i, n: n, t: x.k, s: x.s || 0, term: x.t, d: x.d, model: x.e }); });
+    return kshuf(out, rng(hash('kl-' + part + '-' + n)));
+  }
+  /* alle 5 Klausuren auf einmal und deterministisch bauen: jede Frage kommt höchstens in einer Klausur vor */
+  function klBuild() {
+    if (KL_CACHE) return KL_CACHE;
+    var chs = O.meta.map(function (m) { return m.n; }).filter(function (n) { return O.chapters[n]; });
+    var used = {}, cand = {}, exams = [];
+    function next(part, n) { var key = part + n; cand[key] = cand[key] || klCands(part === 'text' ? 'match' : part, n); for (var i = 0; i < cand[key].length; i++) { var c = cand[key][i]; if (!used[c.id]) { used[c.id] = 1; return c; } } return null; }
+    function order(part) {
+      var list = chs.filter(function (n) { return n !== 2 || part === 'mc' || part === 'tf'; });   /* Kapitel 2 (Einführung) nur schwach gewichtet */
+      list = list.filter(function (n) { return klCands(part === 'text' ? 'match' : part, n).length; });
+      return kshuf(list, rng(hash('kl-order-' + part)));
+    }
+    var ORD = {}; KL_PARTS.forEach(function (p) { ORD[p.id] = order(p.id); });
+    for (var k = 0; k < KL_N; k++) {
+      var items = [], termCh = {};
+      KL_PARTS.forEach(function (p) {
+        var L = ORD[p.id], got = [], want = p.id === 'match' ? 6 : p.n, j = 0;
+        while (got.length < want && j < L.length * 3) {
+          var n = L[(k * want + j) % L.length]; j++;
+          if (p.id === 'text' && termCh[n]) continue;
+          var c = next(p.id, n); if (c) { got.push(c); if (p.id === 'match') termCh[n] = 1; }
+        }
+        got.sort(function (a, b) { return a.n - b.n; });
+        if (p.id === 'match') items.push({ part: 'match', id: 'kl' + k + '-match', pairs: got, order: kshuf(got.map(function (_, i) { return i; }), rng(hash('kl-mo-' + k))), pts: p.p });
+        else got.forEach(function (c) {
+          var it = Object.assign({}, c, { part: p.id, pts: p.p });
+          if (c.a && c.num == null) it.order = kshuf(c.a.map(function (_, i) { return i; }), rng(hash('kl-o-' + k + c.id)));
+          if (p.id === 'text') it.q = 'Erkläre kurz in eigenen Worten: **' + c.term + '**';
+          items.push(it);
+        });
+      });
+      exams.push({ k: k + 1, items: items, chs: items.reduce(function (a, it) { (it.pairs || [it]).forEach(function (x) { if (a.indexOf(x.n) < 0) a.push(x.n); }); return a; }, []).sort(function (a, b) { return a - b; }) });
+    }
+    return (KL_CACHE = exams);
+  }
+  function klExam(k) { return klBuild()[k - 1]; }
+  function klPartOf(it) { return KL_PARTS.filter(function (p) { return p.id === it.part; })[0]; }
+  function klNumOk(it, v) { var tol = it.tol || (Math.round(it.num) === it.num ? 0 : 0.01); return !isNaN(v) && Math.abs(v - it.num) <= tol + 1e-9; }
+  function klScore(it, a, self) {
+    if (it.part === 'text') return Math.max(0, Math.min(it.pts, +self || 0));
+    if (a == null || a === '') return 0;
+    if (it.part === 'mc' || it.part === 'code') return a === 0 ? it.pts : 0;
+    if (it.part === 'tf') return a === it.truth ? it.pts : 0;
+    if (it.part === 'num') return klNumOk(it, parseNum(a)) ? it.pts : 0;
+    if (it.part === 'match') return it.pairs.reduce(function (s, _, i) { return s + (a[i] === i ? .5 : 0); }, 0);
+    return 0;
+  }
+  function klAnswered(it, a) { return it.part === 'match' ? a && Object.keys(a).length === it.pairs.length : it.part === 'text' ? !!(a && String(a).trim()) : a != null && a !== ''; }
+  function klRec(k) { return ((S.klausur || {})[k]) || null; }
+  function klDone() { var d = 0; for (var k = 1; k <= KL_N; k++) if (klRec(k)) d++; return d; }
+  function klFmtP(x) { return String(Math.round(x * 10) / 10).replace('.', ','); }
+  function klRow() {
+    var d = klDone(), run = S.krun;
+    return '<a class="ch kl-row" href="#/klausur"><div class="num" style="background:linear-gradient(135deg,#ff5fa2,#7c5cff)">📝</div><div class="meta"><b>Klausur-Simulationen</b><small>' + (run ? '▶ Klausur ' + run.k + ' läuft · ' + fmt(KL_MIN * 60 - run.sec) + ' übrig' : KL_N + ' Übungsklausuren · je ' + KL_MIN + ' Min. · alle Kapitel') + '</small></div>' + ring(d / KL_N, 46, 5, '#ff5fa2') + '</a>';
+  }
+  function klTouch() { S.klAt = Date.now(); save(); }
+  function viewKlausur(k, sub) {
+    clearInterval(KT); klTouch();
+    if (!k) return viewKlHome();
+    k = +k; if (!(k >= 1 && k <= KL_N)) { location.hash = '#/klausur'; return; }
+    if (sub === 'start') { S.krun = { k: k, sec: 0, ans: {}, i: 0, d: Date.now() }; save(); location.hash = '#/klausur/' + k + '/run'; return; }
+    if (sub === 'run') { if (!S.krun || S.krun.k !== k) { location.hash = '#/klausur/' + k; return; } document.body.classList.add('immersive'); return klRun(); }
+    if (sub === 'bewerten') { if (!S.krun || S.krun.k !== k) { location.hash = '#/klausur/' + k; return; } document.body.classList.add('immersive'); return klSelf(); }
+    if (sub === 'ergebnis') return klResult(k);
+    klStart(k);
+  }
+  function viewKlHome() {
+    var html = '<a class="back" href="#/kapitel">‹ Kapitel</a><div class="hero kl-hero"><div class="row"><div style="font-size:13px;font-weight:900;color:#d8d5f5;letter-spacing:.1em">PRÜFUNGSVORBEREITUNG</div><h1>Klausur-Simulationen</h1><p>' + KL_N + ' Übungsklausuren wie an der Uni: je ' + KL_MIN + ' Minuten, ' + klFmtP(klMax()) + ' Punkte, gemischt aus allen Kapiteln.</p></div></div>';
+    for (var k = 1; k <= KL_N; k++) {
+      var r = klRec(k), ex = klExam(k), run = S.krun && S.krun.k === k ? S.krun : null;
+      var st = run ? '▶ läuft · noch ' + fmt(KL_MIN * 60 - run.sec) : r ? 'Note ' + r.last.g + ' · ' + klFmtP(r.last.pts) + ' / ' + klFmtP(r.last.max) + ' P. · beste ' + Math.round(r.best * 100) + ' %' : 'noch nicht geschrieben';
+      html += '<a class="big-quiz kl-card' + (r ? ' done' : '') + '" href="#/klausur/' + k + '"><div class="ic">' + (r ? (r.best >= .5 ? '✅' : '📄') : run ? '⏳' : '📝') + '</div><div style="flex:1"><b style="font-size:17px">Übungsklausur ' + k + '</b><div style="color:#d8d5f5;font-size:13px;font-weight:600">' + ex.items.length + ' Aufgaben · Kapitel ' + ex.chs.join(', ') + '</div><div class="kl-st">' + st + '</div></div><span style="font-size:22px">›</span></a>';
+    }
+    html += '<div class="card kl-info"><b>So funktioniert es</b><ul><li>Feedback gibt es erst nach der Abgabe – wie in der echten Klausur.</li><li>Die Uhr läuft nur, solange die Klausur offen ist. Mit ✕ pausierst du und machst später weiter.</li><li>Teile: ' + KL_PARTS.map(function (p) { return p.name; }).join(' · ') + '.</li><li>Notenschlüssel wie im Kapitel-Quiz: ab 50 % bestanden (4,0), ab 95 % 1,0.</li><li>Kapitel 2 (Einführung) kommt nur vereinzelt vor.</li><li>Falsche Antworten landen bei den Wiederholungen der Kapitel.</li></ul></div>';
+    app.innerHTML = html;
+  }
+  function klStart(k) {
+    var ex = klExam(k), r = klRec(k), run = S.krun && S.krun.k === k ? S.krun : null, other = S.krun && S.krun.k !== k ? S.krun : null;
+    var rows = KL_PARTS.map(function (p, i) { var cnt = p.id === 'match' ? 6 : p.n; return '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + cnt + '</td><td>' + klFmtP(p.n * p.p) + '</td></tr>'; }).join('');
+    var html = '<a class="back" href="#/klausur">‹ Klausur-Simulationen</a><div class="hero kl-hero"><div class="row"><div style="font-size:13px;font-weight:900;color:#d8d5f5;letter-spacing:.1em">ÜBUNGSKLAUSUR ' + k + '</div><h1>Betriebssysteme</h1><p>Bearbeitungszeit ' + KL_MIN + ' Minuten · ' + klFmtP(klMax()) + ' Punkte · Hilfsmittel: keine</p></div></div>' +
+      '<div class="card"><table class="kl-tab"><tr><th>#</th><th>Aufgabe</th><th>Anzahl</th><th>Punkte</th></tr>' + rows + '<tr class="sum"><td></td><td>Gesamt</td><td>' + (ex.items.length - 1 + 6) + '</td><td>' + klFmtP(klMax()) + '</td></tr></table>' +
+      '<div class="kl-chs">' + ex.chs.map(function (n) { var m = O.meta.filter(function (x) { return x.n === n; })[0]; return '<span style="--c:' + m.color + '">' + n + '</span>'; }).join('') + '</div><small style="color:var(--dim)">Diese Kapitel kommen in Klausur ' + k + ' vor.</small></div>' +
+      (other ? '<div class="card kl-warn">⚠️ Klausur ' + other.k + ' ist noch offen. Wenn du hier startest, wird sie verworfen.</div>' : '') +
+      '<div style="display:grid;gap:10px;margin-top:14px">' + (run ? '<a class="btn main block" href="#/klausur/' + k + '/run">▶ Fortsetzen · noch ' + fmt(KL_MIN * 60 - run.sec) + '</a><button class="btn block" id="klnew">Neu beginnen</button>' : '<button class="btn main block" id="klnew">Klausur starten</button>') +
+      (r ? '<a class="btn block" href="#/klausur/' + k + '/ergebnis">Letztes Ergebnis ansehen · Note ' + r.last.g + '</a>' : '') + '</div>';
+    app.innerHTML = html;
+    $('#klnew').onclick = function () { if ((run || other) && !confirm('Die angefangene Klausur wird verworfen. Neu beginnen?')) return; sfx('tap'); location.hash = '#/klausur/' + k + '/start'; };
+  }
+  function klRun() {
+    var R = S.krun, ex = klExam(R.k), its = ex.items; R.i = Math.max(0, Math.min(its.length - 1, R.i || 0));
+    var it = its[R.i], p = klPartOf(it), pi = KL_PARTS.indexOf(p), a = R.ans[R.i];
+    var nav = its.map(function (x, i) { var pp = klPartOf(x); return (i === 0 || its[i - 1].part !== x.part ? '<b class="kl-pl">' + (KL_PARTS.indexOf(pp) + 1) + '</b>' : '') + '<button type="button" data-i="' + i + '" class="' + (klAnswered(x, R.ans[i]) ? 'on' : '') + (i === R.i ? ' cur' : '') + (R.flag && R.flag[i] ? ' flag' : '') + '">' + (i + 1) + '</button>'; }).join('');
+    var body = '';
+    if (it.part === 'mc' || it.part === 'code') body = '<div class="opts">' + it.order.map(function (ai, j) { return '<button class="opt' + (a === ai ? ' sel' : '') + '" data-a="' + ai + '"><span class="k">' + 'ABCD'[j] + '</span><span>' + md(it.a[ai]).replace(/^<p>|<\/p>$/g, '') + '</span></button>'; }).join('') + '</div>';
+    else if (it.part === 'tf') body = '<div class="kl-tf"><button class="opt' + (a === true ? ' sel' : '') + '" data-tf="1"><span class="k">R</span><span>richtig</span></button><button class="opt' + (a === false ? ' sel' : '') + '" data-tf="0"><span class="k">F</span><span>falsch</span></button></div>';
+    else if (it.part === 'num') body = '<div class="numq"><div class="numhint">⌨️ Ergebnis eintippen · <b>' + esc(it.hint || 'Zahl') + '</b></div><div class="numrow"><input id="klnum" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Zahl eingeben" value="' + esc(a || '') + '"><span class="unit">' + esc(it.unit || '') + '</span></div></div>';
+    else if (it.part === 'match') body = '<div class="kl-match">' + it.pairs.map(function (pr, i) { var cur = (a || {})[i]; return '<label><b>' + esc(pr.term) + '</b><select data-i="' + i + '"><option value="">– Beschreibung wählen –</option>' + it.order.map(function (j) { return '<option value="' + j + '"' + (cur === j ? ' selected' : '') + '>' + esc(it.pairs[j].d) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div>';
+    else body = '<textarea id="kltext" class="kl-text" rows="7" placeholder="Deine Antwort in eigenen Worten …">' + esc(a || '') + '</textarea>';
+    var q = it.part === 'match' ? 'Ordne jedem Begriff die passende Beschreibung zu.' : it.part === 'tf' ? '„' + it.q + '“' : it.q;
+    app.innerHTML = '<div class="qtop"><a class="x" href="#/klausur/' + R.k + '" aria-label="Pausieren" title="Pausieren">✕</a><div class="kl-timer" id="kltime">⏱ ' + fmt(KL_MIN * 60 - R.sec) + '</div><button class="btn sm kl-sub" id="klsub">Abgeben</button></div>' +
+      '<div class="kl-nav" id="klnav">' + nav + '</div>' +
+      (it.part === 'code' ? codeBox(it) : '') +
+      '<div class="qcard kl-q' + (it.part === 'code' ? ' codeq' : '') + '"><div class="qmeta"><span>Aufgabe ' + (pi + 1) + ' · ' + esc(p.name) + '</span><span>' + klFmtP(it.pts) + ' P.</span></div>' +
+      '<div class="kl-hint">' + esc(p.hint) + '</div><div class="qtext">' + md(q) + '</div>' + body + '</div>' +
+      '<div class="kl-foot"><button class="btn" id="klprev"' + (R.i ? '' : ' disabled') + '>‹ Zurück</button><button class="btn kl-flag' + (R.flag && R.flag[R.i] ? ' on' : '') + '" id="klflag" title="Zum Nachsehen markieren">🚩</button><button class="btn main" id="klnext">' + (R.i + 1 < its.length ? 'Weiter ›' : 'Abgeben') + '</button></div>';
+    var put = function (v) { R.ans[R.i] = v; save(); var b = $('#klnav button[data-i="' + R.i + '"]'); if (b) b.classList.toggle('on', klAnswered(it, v)); };
+    $$('.opt[data-a]').forEach(function (b) { b.onclick = function () { $$('.opt').forEach(function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); sfx('tap'); put(+b.dataset.a); }; });
+    $$('.opt[data-tf]').forEach(function (b) { b.onclick = function () { $$('.opt').forEach(function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); sfx('tap'); put(b.dataset.tf === '1'); }; });
+    var ni = $('#klnum'); if (ni) ni.oninput = function () { put(ni.value.trim()); };
+    var ta = $('#kltext'); if (ta) ta.oninput = function () { put(ta.value); };
+    $$('.kl-match select').forEach(function (s) { s.onchange = function () { var o = Object.assign({}, R.ans[R.i] || {}); if (s.value === '') delete o[s.dataset.i]; else o[s.dataset.i] = +s.value; put(o); }; });
+    if (it.part === 'code') bindCodeBox(it, app);
+    var go = function (i) { R.i = i; save(); klRun(); window.scrollTo(0, 0); };
+    $$('#klnav button').forEach(function (b) { b.onclick = function () { sfx('tap'); go(+b.dataset.i); }; });
+    $('#klprev').onclick = function () { if (R.i) go(R.i - 1); };
+    $('#klnext').onclick = function () { if (R.i + 1 < its.length) go(R.i + 1); else klAsk(); };
+    $('#klflag').onclick = function () { R.flag = R.flag || {}; R.flag[R.i] = !R.flag[R.i]; save(); this.classList.toggle('on', !!R.flag[R.i]); var b = $('#klnav button[data-i="' + R.i + '"]'); if (b) b.classList.toggle('flag', !!R.flag[R.i]); };
+    $('#klsub').onclick = klAsk;
+    var cur = $('#klnav .cur'); if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+    clearInterval(KT);
+    KT = setInterval(function () {
+      if (!S.krun || location.hash.indexOf('/run') < 0) { clearInterval(KT); return; }
+      if (document.hidden) return;
+      S.krun.sec++; var el = $('#kltime'), left = KL_MIN * 60 - S.krun.sec;
+      if (el) { el.textContent = '⏱ ' + fmt(left); el.classList.toggle('low', left <= 600); }
+      if (S.krun.sec % 15 === 0) save();
+      if (left <= 0) { clearInterval(KT); toast('⏰ Die Zeit ist um – die Klausur wird abgegeben.', 3500); klSubmit(); }
+    }, 1000);
+  }
+  function klAsk() {
+    var R = S.krun, its = klExam(R.k).items, open = its.filter(function (x, i) { return !klAnswered(x, R.ans[i]); }).length;
+    if (!confirm(open ? 'Noch ' + open + ' Aufgaben ohne Antwort. Trotzdem abgeben?' : 'Klausur jetzt abgeben?')) return;
+    klSubmit();
+  }
+  function klSubmit() {
+    clearInterval(KT); save();
+    var its = klExam(S.krun.k).items;
+    if (its.some(function (x) { return x.part === 'text'; })) location.hash = '#/klausur/' + S.krun.k + '/bewerten'; else klFinish();
+  }
+  function klSelf() {
+    var R = S.krun, its = klExam(R.k).items; R.self = R.self || {};
+    var html = '<div class="qtop"><div style="flex:1;font-weight:900;font-size:18px">✍️ Kurzantworten bewerten</div></div><p style="color:var(--dim)">Vergleiche deine Antwort mit der Musterlösung und vergib ehrlich 0, 1 oder 2 Punkte.</p>';
+    its.forEach(function (it, i) {
+      if (it.part !== 'text') return;
+      html += '<div class="card kl-self"><div class="qtext" style="font-size:17px">' + md(it.q) + '</div><div class="kl-lab">Deine Antwort</div><div class="kl-mine">' + (R.ans[i] ? esc(R.ans[i]).replace(/\n/g, '<br>') : '<i>keine Antwort</i>') + '</div><div class="kl-lab">Musterlösung</div><div class="kl-model">' + md(it.model) + '</div>' +
+        '<div class="kl-pts" data-i="' + i + '">' + [0, 1, 2].map(function (v) { return '<button class="btn sm' + (R.self[i] === v ? ' on' : '') + '" data-v="' + v + '">' + v + ' P.</button>'; }).join('') + '</div></div>';
+    });
+    html += '<button class="btn main block" id="klfin" style="margin-top:14px">Auswertung anzeigen</button>';
+    app.innerHTML = html;
+    $$('.kl-pts').forEach(function (g) { $$('button', g).forEach(function (b) { b.onclick = function () { R.self[g.dataset.i] = +b.dataset.v; save(); $$('button', g).forEach(function (x) { x.classList.toggle('on', x === b); }); sfx('tap'); }; }); });
+    $('#klfin').onclick = function () {
+      var miss = its.some(function (x, i) { return x.part === 'text' && R.self[i] == null; });
+      if (miss && !confirm('Nicht alle Kurzantworten sind bewertet – fehlende zählen 0 Punkte. Weiter?')) return;
+      klFinish();
+    };
+  }
+  function klFinish() {
+    var R = S.krun, k = R.k, its = klExam(k).items, pts = 0, max = klMax(), parts = {};
+    its.forEach(function (it, i) {
+      var sc = klScore(it, R.ans[i], (R.self || {})[i]); pts += sc;
+      parts[it.part] = (parts[it.part] || 0) + sc;
+      if ((it.part === 'mc' || it.part === 'num' || it.part === 'code') && klAnswered(it, R.ans[i])) {
+        var right = sc >= it.pts, r = S.q[it.id] || { b: 0, n: 0, c: 0, t: 0 };
+        r.n++; r.t = Date.now(); if (right) { r.b = Math.min(5, r.b + 1); r.c++; } else r.b = 0; S.q[it.id] = r;
+      }
+    });
+    var pct = pts / max, last = { d: Date.now(), pts: pts, max: max, pct: pct, g: grade(pct), sec: R.sec, parts: parts, ans: R.ans, self: R.self || {} };
+    S.klausur = S.klausur || {};
+    var old = S.klausur[k] || { best: 0, runs: 0 };
+    S.klausur[k] = { best: Math.max(old.best || 0, pct), runs: (old.runs || 0) + 1, last: last };
+    S.tests++; delete S.krun; save(); syncSoon(800);
+    addXp(Math.round(40 + pct * 160));
+    location.hash = '#/klausur/' + k + '/ergebnis';
+  }
+  function klAnsTxt(it, a) {
+    if (it.part === 'mc' || it.part === 'code') return a == null ? '<i>keine Antwort</i>' : md(it.a[a]).replace(/^<p>|<\/p>$/g, '');
+    if (it.part === 'tf') return a == null ? '<i>keine Antwort</i>' : a ? 'richtig' : 'falsch';
+    if (it.part === 'num') return a ? esc(a) + (it.unit ? ' ' + esc(it.unit) : '') : '<i>keine Antwort</i>';
+    return a ? esc(a) : '<i>keine Antwort</i>';
+  }
+  function klResult(k) {
+    var r = klRec(k); if (!r) { location.hash = '#/klausur/' + k; return; }
+    var L = r.last, its = klExam(k).items, g = parseFloat(L.g.replace(',', '.')), gcol = gcolor(g);
+    var prt = KL_PARTS.map(function (p, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + klFmtP((L.parts || {})[p.id] || 0) + ' / ' + klFmtP(p.n * p.p) + '</td></tr>'; }).join('');
+    var html = '<a class="back" href="#/klausur">‹ Klausur-Simulationen</a><div class="result" style="padding-top:0"><div class="big">' + (g <= 2 ? '🎉' : g <= 4 ? '💪' : '🌱') + '</div><h1>Übungsklausur ' + k + '</h1>' +
+      '<div class="gradebox"><div><small>Note</small><b style="color:' + gcol + '">' + L.g + '</b></div><div><small>Punkte</small><b>' + klFmtP(L.pts) + ' / ' + klFmtP(L.max) + '</b></div><div><small>Zeit</small><b>' + fmt(L.sec) + '</b></div></div>' +
+      '<p style="color:var(--dim)">' + (g <= 4 ? 'Bestanden! ' : 'Noch nicht bestanden – ') + Math.round(L.pct * 100) + ' % der Punkte. ' + (r.runs > 1 ? 'Bestes Ergebnis bisher: ' + Math.round(r.best * 100) + ' %.' : '') + '</p>' +
+      '<div class="card"><table class="kl-tab"><tr><th>#</th><th>Aufgabe</th><th>Punkte</th></tr>' + prt + '</table></div>' +
+      '<div style="display:grid;gap:10px;margin:14px 0"><a class="btn main block" href="#/klausur/' + k + '">Nochmal schreiben ↻</a><a class="btn block" href="#/klausur">Alle Klausuren</a></div>' +
+      '<div class="sec-title"><h2>Durchsicht</h2><label class="kl-only"><input type="checkbox" id="klonly"> nur Fehler</label></div><div class="review" id="klrev">';
+    its.forEach(function (it, i) {
+      var a = (L.ans || {})[i], sc = klScore(it, a, (L.self || {})[i]), full = sc >= it.pts - 1e-9, part = klPartOf(it);
+      var link = it.n && it.t ? '<a class="btn sm" style="margin-top:8px" target="_blank" href="#/k/' + it.n + '/text/' + it.t + '/' + (it.s || 0) + (it.m ? '?m=' + encodeURIComponent(it.m) : '') + '">ℹ︎ Nachlesen · Kapitel ' + it.n + '</a>' : '';
+      var inner = '';
+      if (it.part === 'match') inner = it.pairs.map(function (pr, j) { var mine = a && a[j] != null ? it.pairs[a[j]].d : '–', ok = a && a[j] === j; return '<div class="kl-mrow ' + (ok ? 'ok' : 'bad') + '"><b>' + esc(pr.term) + '</b> → ' + (ok ? '✔ ' + esc(pr.d) : '✘ ' + esc(mine) + '<br><span class="ans">✔ ' + esc(pr.d) + '</span>') + ' <a href="#/k/' + pr.n + '/begriffe" target="_blank" class="kl-ch">Kap. ' + pr.n + '</a></div>'; }).join('');
+      else if (it.part === 'text') inner = '<div class="kl-lab">Deine Antwort</div><div class="kl-mine">' + klAnsTxt(it, a) + '</div><div class="kl-lab">Musterlösung</div><div class="kl-model">' + md(it.model) + '</div>' + link;
+      else {
+        var right = it.part === 'tf' ? (it.truth ? 'richtig' : 'falsch') : it.part === 'num' ? fmtNum(it.num) + (it.unit ? ' ' + esc(it.unit) : '') : md(it.a[0]).replace(/^<p>|<\/p>$/g, '');
+        inner = (full ? '' : '<div class="kl-your">Deine Antwort: ' + klAnsTxt(it, a) + '</div>') + '<div class="ans">✔ ' + right + '</div><div style="margin-top:6px;color:var(--dim)">' + md(it.e || '').replace(/<\/?p>/g, ' ') + '</div>' + link;
+      }
+      html += '<div class="r kl-r' + (full ? ' ok' : ' bad') + '"><div class="kl-rh"><span>' + (i + 1) + ' · ' + esc(part.name) + (it.n ? ' · Kap. ' + it.n : '') + '</span><b>' + klFmtP(sc) + ' / ' + klFmtP(it.pts) + '</b></div><b>' + md(it.part === 'match' ? 'Begriffe zuordnen' : it.part === 'tf' ? '„' + it.q + '“' : it.q).replace(/<\/?p>/g, ' ') + '</b>' + (it.part === 'code' ? '<pre class="kl-code">' + esc(it.code.join('\n')) + '</pre>' : '') + inner + '</div>';
+    });
+    html += '</div></div>';
+    app.innerHTML = html;
+    if (g <= 4) { sfx('win'); confetti(g <= 2 ? 160 : 60); }
+    $('#klonly').onchange = function () { $('#klrev').classList.toggle('only', this.checked); };
+  }
   function route() {
-    stopPlayer(); stopTerms(); closeSheets(); closePdf(); var po_ = $('#promo'); if (po_) po_.remove(); C = null; $$('.fxwrap').forEach(function (x) { x.remove(); }); window.scrollTo(0, 0);
+    clearInterval(KT); stopPlayer(); stopTerms(); closeSheets(); closePdf(); var po_ = $('#promo'); if (po_) po_.remove(); C = null; $$('.fxwrap').forEach(function (x) { x.remove(); }); window.scrollTo(0, 0);
     var h = location.hash.replace(/^#/, '') || '/', qs = '', qi = h.indexOf('?');
     if (qi >= 0) { qs = h.slice(qi + 1); h = h.slice(0, qi); }
     var params = {}; qs.split('&').forEach(function (kv) { if (!kv) return; var p = kv.split('='); params[p[0]] = decodeURIComponent(p[1] || ''); });
@@ -1891,6 +2126,7 @@
     else if (p[0] === 'k' && p[2] === 'quiz') viewQuiz(+p[1], p[3]);
     else if (p[0] === 'k' && (p[2] === 'job' || p[2] === 'gold')) viewJob(+p[1]);
     else if (p[0] === 'k' && p[2] === 'merken') viewMerk(+p[1]);
+    else if (p[0] === 'klausur') viewKlausur(p[1], p[2]);
     else if (p[0] === 'sync') { syncJoinLink(p[1]); }
     else viewHome();
   }
@@ -1954,6 +2190,8 @@
       if (k === 'career') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { var a = (lv || {})[t] || {}, c = (rv || {})[t] || {}; out[k][t] = { lvl: Math.max(syN(a.lvl), syN(c.lvl), 1), w5: Math.max(syN(a.w5), syN(c.w5)) }; }); return; }
       if (k === 'gold') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { var a = (lv || {})[t] || {}, c = (rv || {})[t] || {}; out[k][t] = { best: Math.max(syN(a.best), syN(c.best)), wins: Math.max(syN(a.wins), syN(c.wins)) }; }); return; }
       if (k === 'exams') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { var a = (lv || {})[t], c = (rv || {})[t]; out[k][t] = !a ? c : !c ? a : (syN(a.u) >= syN(c.u) ? a : c); }); return; }
+      if (k === 'klAt') { out[k] = Math.max(syN(lv), syN(rv)); return; }
+      if (k === 'klausur') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { var a = (lv || {})[t], c = (rv || {})[t]; if (!a || !c) { out[k][t] = a || c; return; } var nl = syN((a.last || {}).d) >= syN((c.last || {}).d) ? a.last : c.last; out[k][t] = { best: Math.max(syN(a.best), syN(c.best)), runs: Math.max(syN(a.runs), syN(c.runs)), last: nl }; }); return; }
       if (k === 'chAt') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { out[k][t] = Math.max(syN((lv || {})[t]), syN((rv || {})[t])); }); return; }
       if (k === 'listen') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { out[k][t] = Math.max(syN((lv || {})[t]), syN((rv || {})[t])); }); return; }
       if (k === 'badges') { out[k] = {}; syKeysOf(lv, rv).forEach(function (t) { var a = (lv || {})[t], c = (rv || {})[t]; out[k][t] = a && c ? Math.min(a, c) : (a || c); }); return; }
